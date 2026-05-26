@@ -1,13 +1,16 @@
 use piston_window::types::Color;
 use piston_window::*;
 
-use drawing::{draw_block, draw_rectange};
+use drawing::{draw_block, draw_heart, draw_rectange};
 use rand::{thread_rng, Rng};
 use snake::{Direction, Snake};
 
 const FOOD_COLOR: Color = [0.90, 0.49, 0.13, 1.0];
 const BORDER_COLOR: Color = [0.741, 0.765, 0.78, 1.0];
 const GAMEOVER_COLOR: Color = [0.91, 0.30, 0.24, 0.5];
+const HEART_COLOR: Color = [0.55, 0.20, 0.80, 1.0];
+const HEART_X: i32 = 10;
+const HEART_Y: i32 = 10;
 
 const MOVING_PERIOD: f64 = 0.2; // in second
 const RESTART_TIME: f64 = 1.0; // in second
@@ -68,6 +71,7 @@ impl Game {
     }
 
     pub fn draw(&self, con: &Context, g: &mut G2d) {
+        draw_heart(HEART_COLOR, HEART_X, HEART_Y, con, g);
         self.snake.draw(con, g);
 
         // Draw the food
@@ -100,7 +104,7 @@ impl Game {
 
         // Check if the food still exists
         if !self.food_exist {
-            self.add_food();
+            self.try_add_food();
         }
 
         // Move the snake
@@ -129,21 +133,44 @@ impl Game {
         next_x > 0 && next_y > 0 && next_x < self.width - 1 && next_y < self.height - 1
     }
 
-    fn add_food(&mut self) {
-        let mut rng = thread_rng();
+    fn is_heart_position(x: i32, y: i32) -> bool {
+        x == HEART_X && y == HEART_Y
+    }
 
-        // Decide the position of the new food
-        let mut new_x = rng.gen_range(1..(self.width - 1));
-        let mut new_y = rng.gen_range(1..(self.height - 1));
-        while self.snake.is_overlap_except_tail(new_x, new_y) {
-            new_x = rng.gen_range(1..(self.width - 1));
-            new_y = rng.gen_range(1..(self.height - 1));
+    fn can_spawn_food_at(&self, x: i32, y: i32) -> bool {
+        !self.snake.is_overlap_except_tail(x, y) && !Self::is_heart_position(x, y)
+    }
+
+    fn food_spawn_candidates(&self) -> Vec<(i32, i32)> {
+        let mut candidates = Vec::new();
+
+        for x in 1..(self.width - 1) {
+            for y in 1..(self.height - 1) {
+                if self.can_spawn_food_at(x, y) {
+                    candidates.push((x, y));
+                }
+            }
         }
 
-        // Add the new food
+        candidates
+    }
+
+    fn try_add_food(&mut self) -> bool {
+        let candidates = self.food_spawn_candidates();
+
+        if candidates.is_empty() {
+            self.food_exist = false;
+            return false;
+        }
+
+        let mut rng = thread_rng();
+        let index = rng.gen_range(0..candidates.len());
+        let (new_x, new_y) = candidates[index];
+
         self.food_x = new_x;
         self.food_y = new_y;
         self.food_exist = true;
+        true
     }
 
     fn update_snake(&mut self, dir: Option<Direction>) {
@@ -163,5 +190,49 @@ impl Game {
         self.food_x = 5;
         self.food_y = 3;
         self.is_game_over = false;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn food_cannot_spawn_on_heart() {
+        let game = Game::new(20, 20);
+
+        assert!(!game.can_spawn_food_at(HEART_X, HEART_Y));
+    }
+
+    #[test]
+    fn food_can_spawn_on_clear_non_heart_position() {
+        let game = Game::new(20, 20);
+
+        assert!(game.can_spawn_food_at(5, 3));
+    }
+
+    #[test]
+    fn initial_food_position_is_not_heart() {
+        let game = Game::new(20, 20);
+
+        assert!(!Game::is_heart_position(game.food_x, game.food_y));
+    }
+
+    #[test]
+    fn try_add_food_returns_false_when_no_candidates_exist() {
+        let mut game = Game::new(2, 2);
+        game.food_exist = true;
+
+        assert!(!game.try_add_food());
+        assert!(!game.food_exist);
+    }
+
+    #[test]
+    fn food_spawn_candidates_exclude_heart_and_include_open_cell() {
+        let game = Game::new(20, 20);
+        let candidates = game.food_spawn_candidates();
+
+        assert!(!candidates.contains(&(HEART_X, HEART_Y)));
+        assert!(candidates.contains(&(6, 3)));
     }
 }
